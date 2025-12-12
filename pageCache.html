@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8">
+    <title>Simulação de Page Cache - FIFO x LRU x LFU</title>
+  </head>
+
+  <body>
+    <script>
+      const NUM_PAGES = 20;
+      const CACHE_SIZE = 5;
+      const NUM_ACCESSES = 200;
+      const COST_HIT = 1;
+      const COST_MISS = 10;
+      const disk = {};
+      
+      for (let i = 0; i < NUM_PAGES; i++) {
+        disk["P" + i] = "Conteúdo da página " + i;
+      }
+
+      // Gera uma serie de acessos aleatorios dando 
+      // enfase em um conjunto "quente" de páginas
+      function generateWorkload(numAccesses) {
+        const accesses = [];
+        const hotSetSize = 5;
+
+        for (let i = 0; i < numAccesses; i++) {
+          const r = Math.random();
+          let pageIndex;
+
+          if (r < 0.8) {
+            pageIndex = Math.floor(Math.random() * hotSetSize);
+          } else {
+            pageIndex = Math.floor(Math.random() * NUM_PAGES);
+          }
+
+          accesses.push("P" + pageIndex);
+        }
+
+        return accesses;
+      }
+
+      function createStats() {
+        return {
+          hits: 0,
+          misses: 0,
+          time: 0,
+          cacheFinal: []
+        };
+      }
+
+      function simulateFIFO(accesses) {
+        const cache = new Set();
+        const queue = [];
+        const stats = createStats();
+
+        for (const page of accesses) {
+          if (cache.has(page)) {
+            // HIT
+            stats.hits++;
+            stats.time += COST_HIT;
+          } else {
+            // MISS
+            stats.misses++;
+            stats.time += COST_MISS;
+
+            // Se cache cheio, remove o mais antigo da fila
+            if (cache.size >= CACHE_SIZE) {
+              const oldest = queue.shift();
+              cache.delete(oldest);
+            }
+
+            cache.add(page);
+            queue.push(page);
+          }
+        }
+
+        stats.cacheFinal = Array.from(cache);
+        return stats;
+      }
+
+      function simulateLRU(accesses) {
+        const cache = new Map();
+        const stats = createStats();
+
+        for (const page of accesses) {
+          if (cache.has(page)) {
+            // HIT
+            stats.hits++;
+            stats.time += COST_HIT;
+
+            const value = cache.get(page);
+            cache.delete(page);
+            cache.set(page, value);
+          } else {
+            // MISS
+            stats.misses++;
+            stats.time += COST_MISS;
+
+            if (cache.size >= CACHE_SIZE) {
+              const lruKey = cache.keys().next().value;
+              cache.delete(lruKey);
+            }
+
+            cache.set(page, disk[page]);
+          }
+        }
+
+        stats.cacheFinal = Array.from(cache.keys());
+        return stats;
+      }
+      
+      function simulateLFU(accesses) {
+        const cache = new Set();
+        const freq = {};
+        const stats = createStats();
+
+        for (const page of accesses) {
+          if (cache.has(page)) {
+            // HIT
+            stats.hits++;
+            stats.time += COST_HIT;
+            freq[page] = (freq[page] || 0) + 1;
+          } else {
+            // MISS
+            stats.misses++;
+            stats.time += COST_MISS;
+
+            if (cache.size >= CACHE_SIZE) {
+              let minFreq = Infinity;
+              let pageToRemove = null;
+
+              for (const p of cache) {
+                const f = freq[p] || 0;
+
+                if (f < minFreq) {
+                  minFreq = f;
+                  pageToRemove = p;
+                }
+              }
+
+              cache.delete(pageToRemove);
+              delete freq[pageToRemove];
+            }
+
+            cache.add(page);
+            freq[page] = (freq[page] || 0) + 1;
+          }
+        }
+
+        stats.cacheFinal = Array.from(cache);
+        return stats;
+      }
+
+      function hitRatio(stats, totalAccesses) {
+        return (stats.hits / totalAccesses) * 100;
+      }
+
+      // Início da simulação
+      const workload = generateWorkload(NUM_ACCESSES);
+      const fifoStats = simulateFIFO(workload);
+      const lruStats  = simulateLRU(workload);
+      const lfuStats  = simulateLFU(workload);
+      const resultsTable = [
+        {
+          Algoritmo: "FIFO",
+          Hits: fifoStats.hits,
+          Misses: fifoStats.misses,
+          "Hit Ratio (%)": hitRatio(fifoStats, NUM_ACCESSES).toFixed(2),
+          "Tempo Total (ms)": fifoStats.time
+        },
+        {
+          Algoritmo: "LRU",
+          Hits: lruStats.hits,
+          Misses: lruStats.misses,
+          "Hit Ratio (%)": hitRatio(lruStats, NUM_ACCESSES).toFixed(2),
+          "Tempo Total (ms)": lruStats.time
+        },
+        {
+          Algoritmo: "LFU",
+          Hits: lfuStats.hits,
+          Misses: lfuStats.misses,
+          "Hit Ratio (%)": hitRatio(lfuStats, NUM_ACCESSES).toFixed(2),
+          "Tempo Total (ms)": lfuStats.time
+        }
+      ];
+
+      console.log("Simulação de Page Cache - FIFO x LRU x LFU\n");
+
+      console.log("Parâmetros:");
+      console.log("Páginas no disco:", NUM_PAGES);
+      console.log("Tamanho do cache:", CACHE_SIZE);
+      console.log("Num de acessos:", NUM_ACCESSES);
+      console.log("Custos: HIT =", COST_HIT, "ms, MISS =", COST_MISS, "ms\n");
+
+      console.log("Resultados:");
+      console.table(resultsTable);
+
+      console.log("\nCache final:");
+      console.log("FIFO:", fifoStats.cacheFinal);
+      console.log("LRU:", lruStats.cacheFinal);
+      console.log("LFU:", lfuStats.cacheFinal);
+    </script>
+  </body>
+</html>
